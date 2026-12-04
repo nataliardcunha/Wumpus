@@ -30,9 +30,11 @@ def main():
     tela = Interface()
     relogio = pygame.time.Clock()
     mundo, agente = novo_jogo(n, args.seed, movel)
-    percepcoes, historico = mundo.perceber(), []
+    percepcoes = mundo.perceber()
+    historico = agente.historico_decisoes   # o próprio agente alimenta o histórico
     placar = {"partidas": 0, "vitorias": 0, "mortes": 0}
     pausado, revelar, intervalo, ultimo = True, False, 600, 0
+    contabilizada = False   # evita contar a mesma partida duas vezes
 
     while True:
         passo = False
@@ -56,24 +58,32 @@ def main():
                     elif e.key == pygame.K_DOWN:
                         n = max(TAMANHO_MIN, n - 1)
                     mundo, agente = novo_jogo(n, None, movel)
-                    percepcoes, historico = mundo.perceber(), []
-                    revelar = False
+                    percepcoes = mundo.perceber()
+                    historico = agente.historico_decisoes
+                    revelar, contabilizada = False, False
                 elif e.key in (pygame.K_PLUS, pygame.K_EQUALS, pygame.K_KP_PLUS):
                     intervalo = max(100, intervalo - 100)
                 elif e.key in (pygame.K_MINUS, pygame.K_KP_MINUS):
                     intervalo += 100
 
         agora = pygame.time.get_ticks()
-        if not mundo.fim and (passo or (not pausado and agora - ultimo >= intervalo)):
+        acabou = mundo.fim or agente.terminou()
+        if not acabou and (passo or (not pausado and agora - ultimo >= intervalo)):
             ultimo = agora
-            acao = agente.decidir(percepcoes)
-            historico.append(agente.motivo)
-            mundo.executar(acao)
+            acao = agente.decidir_acao(percepcoes)
+            if acao[0] != "parar":          # "parar" = agente desistiu, o mundo não executa
+                mundo.executar(acao)
+            if acao[0] == "mover":
+                agente.mover(acao[1])       # mantém a posição do agente em sincronia
+                if not mundo.vivo:
+                    historico.append("Morreu em " + str(acao[1]) + ".")
             percepcoes = mundo.perceber()
-            if mundo.fim:
-                placar["partidas"] += 1
-                placar["vitorias"] += mundo.venceu and mundo.vivo
-                placar["mortes"] += not mundo.vivo
+
+        if (mundo.fim or agente.terminou()) and not contabilizada:
+            contabilizada = True
+            placar["partidas"] += 1
+            placar["vitorias"] += mundo.venceu and mundo.vivo
+            placar["mortes"] += not mundo.vivo
 
         # o mapa começa escondido e é revelado quando a partida termina
         tela.desenhar(mundo, agente, percepcoes, historico, revelar or mundo.fim, placar)
