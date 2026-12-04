@@ -2,6 +2,7 @@
 import random
 
 INTERVALO_WUMPUS = 8
+MAX_TENTATIVAS = 200
 DIRECOES = [(-1, 0), (1, 0), (0, -1), (0, 1)]
 
 
@@ -13,11 +14,15 @@ def vizinhos(pos, n):
 
 class Mundo:
     def __init__(self, n=6, qtd_wumpus=None, seed=None, movel=False):
-        if n < 4:
-            raise ValueError("O tamanho mínimo é 4x4")
+        if not isinstance(n, int) or n < 4:
+            raise ValueError("O tamanho deve ser um inteiro de pelo menos 4")
         self.n = n
         self.rng = random.Random(seed)
-        self.qtd_wumpus = qtd_wumpus or max(1, n * n // 25)
+        self.qtd_wumpus = max(1, n * n // 25) if qtd_wumpus is None else qtd_wumpus
+        # Reservamos duas células para os poços, uma para o início e outra para o ouro.
+        if (not isinstance(self.qtd_wumpus, int) or isinstance(self.qtd_wumpus, bool)
+                or not 1 <= self.qtd_wumpus <= n * n - 4):
+            raise ValueError("Quantidade de Wumpus incompatível com o tamanho do mapa")
         self._gerar()
         self.agente = self.inicio
         self.vivo = True
@@ -32,17 +37,34 @@ class Mundo:
         self.moveu = False
 
     def _gerar(self):
+        """Sorteia os elementos sem sobreposição e garante um caminho inicial seguro."""
         celulas = [(l, c) for l in range(self.n) for c in range(self.n)]
-        while True:
+        total = len(celulas)
+        minimo = max(2, total // 10)
+        capacidade = total - self.qtd_wumpus - 2
+        minimo = min(minimo, capacidade)
+        # O máximo de três permite variar a quantidade mesmo no mapa 4x4.
+        maximo = min(max(3, total * 16 // 100), capacidade)
+        for _ in range(MAX_TENTATIVAS):
             self.inicio = self.rng.choice(celulas)
             livres = [x for x in celulas if x != self.inicio]
             self.rng.shuffle(livres)
-            qtd_pocos = self.rng.randint(max(2, len(celulas) // 10), max(2, len(celulas) * 16 // 100))
+            qtd_pocos = self.rng.randint(minimo, maximo)
             self.pocos = set(livres[:qtd_pocos])
             self.wumpus = set(livres[qtd_pocos:qtd_pocos + self.qtd_wumpus])
             self.ouro = self.rng.choice(livres[qtd_pocos + self.qtd_wumpus:])
             if self._tem_caminho():
                 return
+
+        # Alternativa para mapas muito congestionados: reserva um caminho
+        # de um passo até o ouro e sorteia os perigos nas demais células.
+        self.inicio = self.rng.choice(celulas)
+        self.ouro = self.rng.choice(vizinhos(self.inicio, self.n))
+        livres = [x for x in celulas if x not in {self.inicio, self.ouro}]
+        self.rng.shuffle(livres)
+        qtd_pocos = self.rng.randint(minimo, maximo)
+        self.pocos = set(livres[:qtd_pocos])
+        self.wumpus = set(livres[qtd_pocos:qtd_pocos + self.qtd_wumpus])
 
     def _tem_caminho(self):
         """Garante que existe caminho sem perigo do início até o ouro."""
@@ -79,13 +101,15 @@ class Mundo:
 
     def mover_wumpus(self):
         """Cada Wumpus vai para uma vizinha livre (nunca poço, início ou agente)."""
+        mudou = False
         for w in sorted(self.wumpus):
             proibidas = self.pocos | self.wumpus | {self.inicio, self.agente}
             livres = [v for v in vizinhos(w, self.n) if v not in proibidas]
             if livres:
                 self.wumpus.remove(w)
                 self.wumpus.add(self.rng.choice(livres))
-        self.moveu = True
+                mudou = True
+        self.moveu = self.moveu or mudou
 
     def _executar(self, acao):
         tipo = acao[0]
@@ -101,6 +125,8 @@ class Mundo:
             self.tem_ouro = True
             self.venceu = True  # regra do grupo: achou o ouro, venceu
         elif tipo == "atirar" and self.flechas > 0:
+            if acao[1] not in vizinhos(self.agente, self.n):
+                raise ValueError("O alvo da flecha deve ser uma célula adjacente")
             self.flechas -= 1
             if acao[1] in self.wumpus:
                 self.wumpus.remove(acao[1])
