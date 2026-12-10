@@ -37,34 +37,71 @@ class Mundo:
         self.moveu = False
 
     def _gerar(self):
-        """Sorteia os elementos sem sobreposição e garante um caminho inicial seguro."""
+        """Gera um ambiente com posição inicial segura e sem cheiro."""
+
         celulas = [(l, c) for l in range(self.n) for c in range(self.n)]
         total = len(celulas)
+
         minimo = max(2, total // 10)
         capacidade = total - self.qtd_wumpus - 2
         minimo = min(minimo, capacidade)
-        # O máximo de três permite variar a quantidade mesmo no mapa 4x4.
         maximo = min(max(3, total * 16 // 100), capacidade)
+
+        # Posições iniciais que comportam a quantidade de Wumpus
+        inicios_validos = [
+            pos for pos in celulas
+            if total - 1 - len(vizinhos(pos, self.n)) >= self.qtd_wumpus
+        ]
+
         for _ in range(MAX_TENTATIVAS):
-            self.inicio = self.rng.choice(celulas)
-            livres = [x for x in celulas if x != self.inicio]
+            self.inicio = self.rng.choice(inicios_validos)
+
+            # Impede Wumpus na posição inicial e nas suas vizinhas
+            proibidas = {self.inicio} | set(vizinhos(self.inicio, self.n))
+
+            candidatos = [x for x in celulas if x not in proibidas]
+
+            self.wumpus = set(
+                self.rng.sample(candidatos, self.qtd_wumpus)
+            )
+
+            # Os poços ainda podem ficar próximos ao início
+            livres = [
+                x for x in celulas
+                if x != self.inicio and x not in self.wumpus
+            ]
+
             self.rng.shuffle(livres)
             qtd_pocos = self.rng.randint(minimo, maximo)
+
             self.pocos = set(livres[:qtd_pocos])
-            self.wumpus = set(livres[qtd_pocos:qtd_pocos + self.qtd_wumpus])
-            self.ouro = self.rng.choice(livres[qtd_pocos + self.qtd_wumpus:])
+            self.ouro = self.rng.choice(livres[qtd_pocos:])
+
             if self._tem_caminho():
                 return
 
-        # Alternativa para mapas muito congestionados: reserva um caminho
-        # de um passo até o ouro e sorteia os perigos nas demais células.
-        self.inicio = self.rng.choice(celulas)
+        # Estratégia alternativa após o limite de tentativas
+        self.inicio = self.rng.choice(inicios_validos)
         self.ouro = self.rng.choice(vizinhos(self.inicio, self.n))
-        livres = [x for x in celulas if x not in {self.inicio, self.ouro}]
+
+        proibidas = {self.inicio} | set(vizinhos(self.inicio, self.n))
+
+        candidatos = [x for x in celulas if x not in proibidas]
+
+        self.wumpus = set(
+            self.rng.sample(candidatos, self.qtd_wumpus)
+        )
+
+        livres = [
+            x for x in celulas
+            if x not in {self.inicio, self.ouro}
+            and x not in self.wumpus
+        ]
+
         self.rng.shuffle(livres)
         qtd_pocos = self.rng.randint(minimo, maximo)
+
         self.pocos = set(livres[:qtd_pocos])
-        self.wumpus = set(livres[qtd_pocos:qtd_pocos + self.qtd_wumpus])
 
     def _tem_caminho(self):
         """Garante que existe caminho sem perigo do início até o ouro."""
